@@ -33,6 +33,8 @@ import okio.Timeout;
 
 import javax.inject.Inject;
 import java.awt.event.KeyEvent;
+import java.awt.KeyEventDispatcher;
+import java.awt.KeyboardFocusManager;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -90,6 +92,7 @@ public class CameraPointsPlugin extends Plugin implements KeyListener
         loadConfig(configManager.getConfiguration(Helper.CONFIG_GROUP, CONFIG_KEY));
 
         keyManager.registerKeyListener(this);
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(keyEventDispatcher);
 
         pluginPanel = new CameraPointsPluginPanel(this);
 
@@ -107,6 +110,8 @@ public class CameraPointsPlugin extends Plugin implements KeyListener
     protected void shutDown()
     {
         keyManager.unregisterKeyListener(this);
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(keyEventDispatcher);
+
         cameraPoints.clear();
         clientToolbar.removeNavigation(navigationButton);
         pluginPanel = null;
@@ -210,41 +215,34 @@ public class CameraPointsPlugin extends Plugin implements KeyListener
     @Override
     public void keyTyped(KeyEvent e) { }
 
-    @Override
-    public void keyPressed(KeyEvent e)
+    //  Global key listener for typing state (workaround for Key Remapping Plugin consuming ESC key)
+    //  This accesses the key before it is consumed
+    private final KeyEventDispatcher keyEventDispatcher = e ->
     {
-        if ((!isTyping() && !isDialogOpen()) || !config.disableWhileTyping())
+        if (e.getID() != KeyEvent.KEY_PRESSED)
         {
-            for (CameraPoint point : cameraPoints) {
-                if (point.getKeybind().matches(e)) {
-                    setCamera(point);
-                    return;
-                }
-            }
+            return false;
         }
 
-        if (!chatboxFocused())
-        {
-            return;
-        }
-
-        if (isTyping())
+        if (typing)
         {
             switch (e.getKeyCode())
             {
                 case KeyEvent.VK_ESCAPE:
                 case KeyEvent.VK_ENTER:
                     setTyping(false);
-                    break;
+                    return false;
+
                 case KeyEvent.VK_BACK_SPACE:
-                    if (Strings.isNullOrEmpty(client.getVarcStrValue(VarClientStr.CHATBOX_TYPED_TEXT)))
+                    String text = client.getVarcStrValue(VarClientStr.CHATBOX_TYPED_TEXT);
+                    if (Strings.isNullOrEmpty(text))
                     {
                         setTyping(false);
                     }
-                    break;
+                    return false;
             }
         }
-        else
+        else if (chatboxFocused() && !isDialogOpen())
         {
             switch (e.getKeyCode())
             {
@@ -252,7 +250,24 @@ public class CameraPointsPlugin extends Plugin implements KeyListener
                 case KeyEvent.VK_SLASH:
                 case KeyEvent.VK_COLON:
                     setTyping(true);
-                    break;
+                    return false;
+            }
+        }
+        return false;
+    };
+
+    @Override
+    public void keyPressed(KeyEvent e)
+    {
+        if ((!isTyping() && !isDialogOpen()) || !config.disableWhileTyping())
+        {
+            for (CameraPoint point : cameraPoints)
+            {
+                if (point.getKeybind().matches(e))
+                {
+                    setCamera(point);
+                    return;
+                }
             }
         }
     }
